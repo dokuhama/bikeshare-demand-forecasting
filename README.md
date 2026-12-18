@@ -1,7 +1,5 @@
 # Capital Bikeshare Demand Forecasting
 
-**Can a seven-day forecast beat last week's demand, and when should an operations team override it?**
-
 This project uses 731 days of public Capital Bikeshare rentals to compare a seasonal baseline, SARIMA, and gradient-boosted trees. The forecast is issued once a week using only data available on that date. This is an independent portfolio case study, not a deployed system or work performed for Capital Bikeshare.
 
 ![Held-out demand forecasts and comparison of test MAE across three models](forecast-results.svg)
