@@ -31,24 +31,33 @@ def load_data(path=DATA):
 def features(df):
     """Target dates get origin-relative history; future inputs are calendar only."""
     y = df.rentals
+    angle = 2 * np.pi * (df.index.dayofyear - 1) / 365.25
+    calendar = pd.DataFrame({
+        "weekday": df.index.dayofweek,
+        "holiday": df.holiday,
+        "annual_sin": np.sin(angle),
+        "annual_cos": np.cos(angle),
+        "elapsed_days": (df.index - df.index[0]).days,
+        "same_weekday_last_week": y.shift(7),
+        "same_weekday_two_weeks_ago": y.shift(14),
+    }, index=df.index.rename("date"))
     frames = []
     for h in range(1, HORIZON + 1):
         # Shift by h before computing historical summaries at the forecast origin.
         history = y.shift(h)
-        angle = 2 * np.pi * (df.index.dayofyear - 1) / 365.25
-        x = pd.DataFrame({
-            "horizon": h, "weekday": df.index.dayofweek, "holiday": df.holiday,
-            "annual_sin": np.sin(angle), "annual_cos": np.cos(angle),
-            "elapsed_days": (df.index - df.index[0]).days,
-            "last_observed": history, "same_weekday_last_week": y.shift(7),
-            "same_weekday_two_weeks_ago": y.shift(14),
-            "mean_last_7": history.rolling(7).mean(),
-            "mean_last_28": history.rolling(28).mean(),
-            "std_last_28": history.rolling(28).std(),
-        }, index=df.index)
-        x.index.name = "date"
+        x = calendar.assign(
+            horizon=h,
+            last_observed=history,
+            mean_last_7=history.rolling(7).mean(),
+            mean_last_28=history.rolling(28).mean(),
+            std_last_28=history.rolling(28).std(),
+        )
         frames.append(x.reset_index())
-    return pd.concat(frames, ignore_index=True).dropna()
+    # Preserve the original feature order so seeded tree fits stay comparable.
+    columns = ["date", "horizon", "weekday", "holiday", "annual_sin", "annual_cos",
+               "elapsed_days", "last_observed", "same_weekday_last_week",
+               "same_weekday_two_weeks_ago", "mean_last_7", "mean_last_28", "std_last_28"]
+    return pd.concat(frames, ignore_index=True)[columns].dropna()
 
 
 def backtest(df):
@@ -61,16 +70,16 @@ def backtest(df):
     for i in range(val_start, n, HORIZON):
         history = df.rentals.iloc[:i]
         dates = df.index[i:i + HORIZON]
-        train_x = x[x.date < dates[0]].drop(columns="date")
-        train_dates = x.loc[x.date < dates[0], "date"]
-        keys = pd.DataFrame({"date": dates, "horizon": range(1, HORIZON + 1)})
-        future_x = keys.merge(x, on=["date", "horizon"], validate="one_to_one")
-        future_x = future_x[x.columns]
-        assert len(future_x) == HORIZON and future_x.date.is_monotonic_increasing
+        train = x.loc[x.date < dates[0]]
+        # Select one row per target day relative to this forecast's origin.
+        lead = (x.date - history.index[-1]).dt.days
+        future = x.loc[x.date.isin(dates) & x.horizon.eq(lead)].sort_values("date")
+        if not pd.DatetimeIndex(future.date).equals(dates):
+            raise ValueError("Missing or duplicate features in the seven-day forecast window.")
         tree = HistGradientBoostingRegressor(
             max_iter=180, max_leaf_nodes=15, learning_rate=0.055,
             l2_regularization=1.0, early_stopping=False, random_state=42,
-        ).fit(train_x, df.rentals.reindex(train_dates).to_numpy())
+        ).fit(train.drop(columns="date"), df.rentals.reindex(train.date).to_numpy())
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always", ConvergenceWarning)
             arima = SARIMAX(history, order=(1, 1, 1), seasonal_order=(1, 0, 0, 7)).fit(
@@ -79,7 +88,7 @@ def backtest(df):
         convergence_issues += any(issubclass(w.category, ConvergenceWarning) for w in caught)
         estimates = [
             history.iloc[-HORIZON:].to_numpy(), arima.forecast(HORIZON),
-            tree.predict(future_x.drop(columns="date")),
+            tree.predict(future.drop(columns="date")),
         ]
         for name, pred in zip(MODELS, estimates):
             for h, (date, actual, forecast) in enumerate(
@@ -155,12 +164,12 @@ def main():
     test.to_csv(args.output_dir / "forecast_intervals.csv", index=False)
     chart(test, champion, scores, args.output_dir / "forecast-results.svg")
     print(scores.round(2).to_string())
-    print(f"\nValidation winner: {champion} | SARIMA convergence warnings: {warnings_count}/25")
+    print(f"\nValidation winner: {champion} | SARIMA convergence warnings: {warnings_count}/{VALIDATION_WEEKS + TEST_WEEKS}")
     print(f"Test interval coverage: {test.covered.mean():.1%}")
     print(metrics(test, ("day_type",)).round(2).to_string())
     print(metrics(test, ("horizon",)).round(2).to_string())
-    worst = test.assign(abs_error=(test.actual-test.forecast).abs()).nlargest(3, "abs_error")
-    print(worst[["date", "actual", "forecast", "lower", "upper"]].round(1).to_string(index=False))
+    worst = test.loc[(test.actual - test.forecast).abs().idxmax()]
+    print(f"Largest test miss: {worst.date.date()} | actual={worst.actual:,} | forecast={worst.forecast:,.0f}")
 
 
 if __name__ == "__main__":
