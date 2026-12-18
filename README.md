@@ -6,7 +6,10 @@
   <img src="https://img.shields.io/badge/Forecasting-SARIMA%20%26%20Boosted%20Trees-147c91" alt="SARIMA and boosted trees">
 </p>
 
-<p align="center"><strong>Seven-day demand forecasts from 731 days of rental activity</strong><br>From a weekly baseline to model comparison, error analysis, and a runnable batch forecast.</p>
+<p align="center">
+  <strong>Seven-Day Bikeshare Demand Forecasting</strong><br>
+  Comparing SARIMA and boosted trees against last week’s rentals using 731 days of historical data.
+</p>
 
 ## Table of Contents
 
