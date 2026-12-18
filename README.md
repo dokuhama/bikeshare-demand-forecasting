@@ -26,7 +26,7 @@
 
 ## About
 
-Can a seven-day demand forecast beat simply repeating last week's rentals? This project compares three models for forecasting daily, system wide Capital Bikeshare rentals. It tests what a team could have predicted each week using information available at the time, then examines where the best model misses. This is an independent portfolio case study not a deployed system or work performed for Capital Bikeshare. 
+Can a seven-day demand forecast beat simply repeating last week's rentals? This project compares three models for forecasting daily, system wide Capital Bikeshare rentals. It tests what a team could have predicted each week using information available at the time, then examines where the best model misses. This is an independent portfolio case study.
 
 ## Data Sources
 
